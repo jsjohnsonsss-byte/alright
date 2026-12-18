@@ -248,6 +248,11 @@
   }
 
   function spawnMeteor() {
+    /* 5% шанс: вместо метеорита падает бонус «Энергетический щит» */
+    if (ENT && entities && ENT.spawnBonusChance(entities, width)) {
+      return;
+    }
+
     if (state.meteors.length >= CONFIG.maxMeteors) return;
 
     const r = rand(12, 30);
@@ -575,13 +580,13 @@
     });
   }
 
-  /* ---------- Старт ---------- */
+  /* ---------- Инициализация ---------- */
   function init() {
-    ensureEntities();
     resize();
+    ensureEntities();
     bindEvents();
 
-    state.lastTime = performance.now();
+    state.lastTime = 0;
     state.rafId = requestAnimationFrame(loop);
   }
 

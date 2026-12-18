@@ -5,7 +5,7 @@
   const CONFIG = {
     bulletSpeed: 640,
     bulletRadius: 4,
-    bulletCooldown: 0.4,
+    bulletCooldown: 0.3,
     bulletLife: 3,
     bulletScore: 5,
     particleLife: 0.6,
@@ -14,6 +14,7 @@
     maxParticles: 260,
     bonusRadius: 15,
     bonusSpeed: 90,
+    bonusChance: 0.05,
     bonusMinInterval: 8,
     bonusMaxInterval: 15
   };
@@ -131,14 +132,16 @@
     });
   }
 
+  /* Шанс спавна бонуса вместо метеорита (по умолчанию 5%) */
+  function spawnBonusChance(store, width) {
+    if (store.bonuses.length >= 2) return false;
+    if (Math.random() >= CONFIG.bonusChance) return false;
+
+    spawnBonus(store, width);
+    return true;
+  }
+
   function updateBonuses(store, dt, width, height) {
-    store.bonusTimer -= dt;
-
-    if (store.bonusTimer <= 0 && store.bonuses.length === 0) {
-      spawnBonus(store, width);
-      store.bonusTimer = rand(CONFIG.bonusMinInterval, CONFIG.bonusMaxInterval);
-    }
-
     for (let i = store.bonuses.length - 1; i >= 0; i--) {
       const b = store.bonuses[i];
       b.y += b.speed * dt;
@@ -305,6 +308,8 @@
     updateBullets: updateBullets,
     spawnParticles: spawnParticles,
     updateParticles: updateParticles,
+    spawnBonus: spawnBonus,
+    spawnBonusChance: spawnBonusChance,
     updateBonuses: updateBonuses,
     collideBullets: collideBullets,
     collectBonuses: collectBonuses,
