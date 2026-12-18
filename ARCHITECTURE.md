@@ -4,10 +4,11 @@
 
 ## Файлы
 
-- `index.html` — точка входа: разметка экрана игры (canvas `#game`, HUD со счётом `#score`, оверлей `#overlay` с заголовком, текстом, итоговым счётом и кнопкой `#restart`), подключение `style.css` и `game.js`.
+- `index.html` — точка входа: разметка экрана игры (canvas `#game`, HUD со счётом `#score`, оверлей `#overlay` с заголовком, текстом, итоговым счётом и кнопкой `#restart`), подключение `style.css`, `entities.js` и `game.js` (порядок: `entities.js` строго перед `game.js`).
 - `style.css` — оформление: полноэкранный layout без прокрутки (`100dvh`), тёмная «космическая» тема, HUD, оверлей, кнопка перезапуска, `touch-action: none` для canvas, класс `.hidden`.
-- `game.js` — вся игровая логика на Vanilla JS (IIFE, ES6+): игровой цикл (requestAnimationFrame), машина состояний (STATE: MENU/PLAYING/GAME_OVER), обработка ввода (клавиатура A/D, стрелки, пробел/Enter; pointerdown/move/up), адаптация canvas под размер окна и devicePixelRatio, обновление счёта в HUD, показ оверлея и перезапуск по кнопке `#restart`. Внешних зависимостей нет.
-- `.github/workflows/ci.yml` — CI/CD на GitHub Actions: job `validate` (наличие `index.html`/`style.css`/`game.js`, `node --check game.js`, ссылки на `style.css` и `game.js` в `index.html`, запрет внешних CDN), job `deploy` (сборка `dist/` из трёх файлов + `.nojekyll` и публикация в ветку `gh-pages` через `git push` при пуше в `main`; GitHub Pages API не используется, права — `contents: write`) и job `apk` (JDK 17 + Android SDK + Gradle 8.7, копирование `index.html`/`style.css`/`game.js` в `android/app/src/main/assets/`, сборка `assembleDebug` и публикация APK артефактом `space-dodger-debug-apk`).
+- `entities.js` — модуль сущностей на Vanilla JS (IIFE, ES6+), экспортирует глобальный объект `window.SpaceEntities`: хранилище `createStore()` (`bullets`, `particles`, `bonuses`, таймеры), `reset`, автострельба `updateFire` (плазменный заряд раз в 0.4 с), `updateBullets`, `spawnParticles`/`updateParticles` (частицы разрушения), `updateBonuses` (редкий спавн бонуса «Энергетический щит» — синяя сфера), `collideBullets` (снаряд × метеорит → частицы + очки, возвращает начисленные очки), `collectBonuses` (подбор щита), отрисовка `drawBullets`, `drawParticles`, `drawBonuses`, `drawShield`. Внешних зависимостей нет.
+- `game.js` — вся игровая логика на Vanilla JS (IIFE, ES6+): игровой цикл (requestAnimationFrame), машина состояний (STATE: MENU/PLAYING/GAME_OVER), обработка ввода (клавиатура A/D, стрелки, пробел/Enter; pointerdown/move/up), адаптация canvas под размер окна и devicePixelRatio, обновление счёта в HUD, показ оверлея и перезапуск по кнопке `#restart`. Интеграция с `entities.js` через `window.SpaceEntities` (функция `updateEntities`, вызовы отрисовки в `draw`, флаг `player.shield` в `checkCollisions`/`resetGame`); при отсутствии модуля механики отключаются без падения. Внешних зависимостей нет.
+- `.github/workflows/ci.yml` — CI/CD на GitHub Actions: job `validate` (наличие `index.html`/`style.css`/`game.js`, `node --check game.js`, ссылки на `style.css` и `game.js` в `index.html`, запрет внешних CDN), job `deploy` (сборка `dist/` из трёх файлов + `.nojekyll` и публикация в ветку `gh-pages` через `git push` при пуше в `main`; GitHub Pages API не используется, права — `contents: write`) и job `apk` (JDK 17 + Android SDK + Gradle 8.7, копирование `index.html`/`style.css`/`game.js` в `android/app/src/main/assets/`, сборка `assembleDebug` и публикация APK артефактом `space-dodger-debug-apk`). Требует обновления: в списки копирования/валидации нужно добавить `entities.js`.
 - `android/settings.gradle` — настройки Gradle-проекта: `pluginManagement`/`dependencyResolutionManagement` (google, mavenCentral), подключение модуля `:app`.
 - `android/build.gradle` — корневой build-скрипт: объявление плагина Android Gradle Plugin 8.5.2 (`apply false`).
 - `android/gradle.properties` — параметры Gradle/JVM и флаги Android (`useAndroidX=false`, `nonTransitiveRClass=true`).
@@ -17,12 +18,13 @@
 - `android/app/src/main/res/values/strings.xml` — строковые ресурсы (`app_name`).
 - `android/app/src/main/res/values/styles.xml` — тема `AppTheme` на базе `Theme.NoTitleBar.Fullscreen`.
 - `android/app/src/main/res/drawable/ic_launcher.xml` — векторная иконка приложения (без бинарных ресурсов).
-- `android/app/src/main/assets/` — не хранится в репозитории: заполняется в CI копированием `index.html`, `style.css`, `game.js`.
+- `android/app/src/main/assets/` — не хранится в репозитории: заполняется в CI копированием `index.html`, `style.css`, `game.js` (нужно добавить `entities.js`).
 
 ## Связи
 
-- `index.html` → `style.css` (link), `game.js` (script).
+- `index.html` → `style.css` (link), `entities.js` (script, до `game.js`), `game.js` (script).
+- `game.js` → `window.SpaceEntities` (`entities.js`): `createStore`, `reset`, `updateFire`, `updateBullets`, `updateParticles`, `updateBonuses`, `collideBullets`, `collectBonuses`, `spawnParticles`, `drawBullets`, `drawParticles`, `drawBonuses`, `drawShield`.
 - `game.js` → DOM-элементы `#game`, `#score`, `#overlay`, `#overlay-title`, `#overlay-text`, `#overlay-score`, `#final-score`, `#restart`.
-- `.github/workflows/ci.yml` → проверяет `index.html`, `style.css`, `game.js`; публикует их в ветку `gh-pages`; копирует их в `android/app/src/main/assets/` и собирает APK.
-- `android/app/src/main/java/com/spacedodger/MainActivity.java` → `file:///android_asset/index.html` → `style.css`, `game.js` (ассеты, копируемые CI).
+- `.github/workflows/ci.yml` → проверяет `index.html`, `style.css`, `game.js`; публикует их в ветку `gh-pages`; копирует их в `android/app/src/main/assets/` и собирает APK (требуется добавить `entities.js`).
+- `android/app/src/main/java/com/spacedodger/MainActivity.java` → `file:///android_asset/index.html` → `style.css`, `entities.js`, `game.js` (ассеты, копируемые CI).
 - `android/app/build.gradle` → `android/settings.gradle`, `android/build.gradle` (AGP 8.5.2), `AndroidManifest.xml`, `MainActivity.java`, `res/*`.

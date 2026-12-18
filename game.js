@@ -12,6 +12,10 @@
   const finalScoreEl = document.getElementById('final-score');
   const restartBtn = document.getElementById('restart');
 
+  /* ---------- Модуль сущностей (entities.js) ---------- */
+  const ENT = window.SpaceEntities || null;
+  const entities = ENT ? ENT.createStore() : null;
+
   /* ---------- Константы ---------- */
   const STATE = { READY: 'ready', PLAYING: 'playing', OVER: 'over' };
 
@@ -52,7 +56,8 @@
     y: 0,
     targetX: 0,
     radius: CONFIG.playerRadius,
-    tilt: 0
+    tilt: 0,
+    shield: false
   };
 
   const input = {
@@ -164,6 +169,7 @@
     updatePlayer(dt);
     updateMeteors(dt);
     updateSpawner(dt);
+    updateEntities(dt);
     checkCollisions();
   }
 
@@ -237,6 +243,25 @@
     });
   }
 
+  /* ---------- Снаряды, частицы, бонусы ---------- */
+  function updateEntities(dt) {
+    if (!ENT || !entities) return;
+
+    ENT.updateFire(entities, dt, player);
+    ENT.updateBullets(entities, dt);
+    ENT.updateParticles(entities, dt);
+    ENT.updateBonuses(entities, dt, width, height);
+
+    const gained = ENT.collideBullets(entities, state.meteors);
+    if (gained > 0) {
+      state.score += gained;
+    }
+
+    if (ENT.collectBonuses(entities, player) > 0) {
+      player.shield = true;
+    }
+  }
+
   function checkCollisions() {
     const hitPad = 0.82;
 
@@ -247,6 +272,17 @@
       const dist = Math.sqrt(dx * dx + dy * dy);
 
       if (dist < m.r * hitPad + player.radius * 0.8) {
+        if (player.shield) {
+          player.shield = false;
+
+          if (ENT && entities) {
+            ENT.spawnParticles(entities, m.x, m.y, 22, '#5ad1ff');
+          }
+
+          state.meteors.splice(i, 1);
+          return;
+        }
+
         endGame();
         return;
       }
@@ -264,6 +300,11 @@
     player.x = width / 2;
     player.targetX = width / 2;
     player.tilt = 0;
+    player.shield = false;
+
+    if (ENT && entities) {
+      ENT.reset(entities);
+    }
 
     scoreEl.textContent = '0';
   }
@@ -292,8 +333,23 @@
     ctx.clearRect(0, 0, width, height);
     drawBackground();
     drawStars();
+
+    if (ENT && entities) {
+      ENT.drawBonuses(ctx, entities);
+      ENT.drawBullets(ctx, entities);
+    }
+
     drawMeteors();
+
+    if (ENT && entities) {
+      ENT.drawParticles(ctx, entities);
+    }
+
     drawPlayer();
+
+    if (player.shield && ENT && entities) {
+      ENT.drawShield(ctx, player, state.elapsed);
+    }
   }
 
   function drawBackground() {
