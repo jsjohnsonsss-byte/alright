@@ -1,0 +1,83 @@
+name: Space Dodger CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate static game
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check required files
+        run: |
+          for f in index.html style.css game.js; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing required file: $f"
+              exit 1
+            fi
+          done
+
+      - name: Syntax check game.js
+        run: node --check game.js
+
+      - name: Check HTML references
+        run: |
+          grep -q 'style.css' index.html || { echo "::error::index.html must link style.css"; exit 1; }
+          grep -q 'game.js' index.html || { echo "::error::index.html must load game.js"; exit 1; }
+
+      - name: Check no external CDN dependencies
+        run: |
+          if grep -REn 'https?://(cdn|unpkg|cdnjs|jsdelivr)' index.html style.css game.js; then
+            echo "::error::External CDN dependencies are not allowed"
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare site
+        run: |
+          mkdir -p dist
+          cp index.html style.css game.js dist/
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
