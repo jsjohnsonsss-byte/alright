@@ -13,8 +13,38 @@
   const restartBtn = document.getElementById('restart');
 
   /* ---------- Модуль сущностей (entities.js) ---------- */
-  const ENT = window.SpaceEntities || null;
-  const entities = ENT ? ENT.createStore() : null;
+  let ENT = window.SpaceEntities || null;
+  let entities = ENT ? ENT.createStore() : null;
+  let entitiesRequested = false;
+
+  function attachEntities() {
+    if (ENT) return true;
+    if (!window.SpaceEntities) return false;
+
+    ENT = window.SpaceEntities;
+    entities = ENT.createStore();
+    return true;
+  }
+
+  function ensureEntities() {
+    if (attachEntities()) return true;
+    if (entitiesRequested) return false;
+
+    entitiesRequested = true;
+
+    const script = document.createElement('script');
+    script.src = 'entities.js';
+    script.async = false;
+    script.onload = function () {
+      attachEntities();
+    };
+    script.onerror = function () {
+      /* модуль недоступен — механики остаются отключёнными */
+    };
+
+    (document.head || document.documentElement).appendChild(script);
+    return false;
+  }
 
   /* ---------- Константы ---------- */
   const STATE = { READY: 'ready', PLAYING: 'playing', OVER: 'over' };
@@ -245,6 +275,7 @@
 
   /* ---------- Снаряды, частицы, бонусы ---------- */
   function updateEntities(dt) {
+    if (!ENT && !ensureEntities()) return;
     if (!ENT || !entities) return;
 
     ENT.updateFire(entities, dt, player);
@@ -546,6 +577,7 @@
 
   /* ---------- Старт ---------- */
   function init() {
+    ensureEntities();
     resize();
     bindEvents();
 
