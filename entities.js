@@ -16,12 +16,44 @@
     bonusSpeed: 90,
     bonusChance: 0.05,
     bonusMinInterval: 8,
-    bonusMaxInterval: 15
+    bonusMaxInterval: 15,
+    comboWindow: 2.6,
+    comboStep: 3,
+    comboRainbowAt: 18,
+    laserBeamHeight: 78
   };
+
+  /* ---------- Палитра лазера по комбо ---------- */
+  const LASER_COLORS = [
+    { name: 'ЦИАН', color: '#8fe9ff', glow: 'rgba(120, 230, 255, 0.95)' },
+    { name: 'ЗЕЛЁНЫЙ', color: '#8dffb8', glow: 'rgba(90, 255, 160, 0.95)' },
+    { name: 'ЖЁЛТЫЙ', color: '#ffe98a', glow: 'rgba(255, 230, 90, 0.95)' },
+    { name: 'ОРАНЖЕВЫЙ', color: '#ffb877', glow: 'rgba(255, 160, 80, 0.95)' },
+    { name: 'МАДЖЕНТА', color: '#ff92e4', glow: 'rgba(255, 120, 220, 0.95)' },
+    { name: 'ФИОЛЕТОВЫЙ', color: '#bda0ff', glow: 'rgba(160, 120, 255, 0.95)' }
+  ];
 
   /* ---------- Утилиты ---------- */
   function rand(min, max) {
     return min + Math.random() * (max - min);
+  }
+
+  function ensureStore(store) {
+    if (!store) return null;
+
+    if (!Array.isArray(store.bullets)) store.bullets = [];
+    if (!Array.isArray(store.particles)) store.particles = [];
+    if (!Array.isArray(store.bonuses)) store.bonuses = [];
+    if (typeof store.bulletTimer !== 'number') store.bulletTimer = 0;
+    if (typeof store.bonusTimer !== 'number') {
+      store.bonusTimer = rand(CONFIG.bonusMinInterval, CONFIG.bonusMaxInterval);
+    }
+    if (typeof store.combo !== 'number') store.combo = 0;
+    if (typeof store.comboBest !== 'number') store.comboBest = 0;
+    if (typeof store.comboTimer !== 'number') store.comboTimer = 0;
+    if (typeof store.laserTime !== 'number') store.laserTime = 0;
+
+    return store;
   }
 
   /* ---------- Хранилище сущностей ---------- */
@@ -31,43 +63,132 @@
       particles: [],
       bonuses: [],
       bulletTimer: 0,
-      bonusTimer: rand(CONFIG.bonusMinInterval, CONFIG.bonusMaxInterval)
+      bonusTimer: rand(CONFIG.bonusMinInterval, CONFIG.bonusMaxInterval),
+      combo: 0,
+      comboBest: 0,
+      comboTimer: 0,
+      laserTime: 0
     };
   }
 
   function reset(store) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     store.bullets.length = 0;
     store.particles.length = 0;
     store.bonuses.length = 0;
     store.bulletTimer = 0;
     store.bonusTimer = rand(CONFIG.bonusMinInterval, CONFIG.bonusMaxInterval);
+    store.combo = 0;
+    store.comboBest = 0;
+    store.comboTimer = 0;
+    store.laserTime = 0;
+  }
+
+  /* ---------- Комбо и палитра лазера ---------- */
+  function getComboTier(store) {
+    const combo = store && typeof store.combo === 'number' ? store.combo : 0;
+
+    if (combo >= CONFIG.comboRainbowAt) return LASER_COLORS.length;
+
+    const tier = Math.floor(combo / CONFIG.comboStep);
+    return Math.min(tier, LASER_COLORS.length - 1);
+  }
+
+  function getLaserPalette(store, time) {
+    const tier = getComboTier(store);
+
+    if (tier >= LASER_COLORS.length) {
+      const hue = (((time || 0) * 220) % 360 + 360) % 360;
+
+      return {
+        tier: tier,
+        rainbow: true,
+        name: 'ВСЕ КРАСКИ',
+        color: 'hsl(' + hue.toFixed(1) + ', 100%, 72%)',
+        glow: 'hsla(' + hue.toFixed(1) + ', 100%, 65%, 0.95)',
+        hue: hue
+      };
+    }
+
+    const c = LASER_COLORS[tier];
+
+    return {
+      tier: tier,
+      rainbow: false,
+      name: c.name,
+      color: c.color,
+      glow: c.glow,
+      hue: null
+    };
+  }
+
+  function registerKill(store, count) {
+    if (!ensureStore(store)) return 0;
+
+    const add = Math.max(1, count || 1);
+
+    store.combo += add;
+    store.comboTimer = CONFIG.comboWindow;
+
+    if (store.combo > store.comboBest) {
+      store.comboBest = store.combo;
+    }
+
+    return store.combo;
+  }
+
+  function updateCombo(store, dt) {
+    if (!ensureStore(store)) return;
+
+    store.laserTime += dt;
+
+    if (store.combo <= 0) {
+      store.combo = 0;
+      store.comboTimer = 0;
+      return;
+    }
+
+    store.comboTimer -= dt;
+
+    if (store.comboTimer <= 0) {
+      store.combo = 0;
+      store.comboTimer = 0;
+    }
   }
 
   /* ---------- Снаряды ---------- */
-  function fireBullet(store, x, y) {
+  function fireBullet(store, x, y, palette) {
+    if (!ensureStore(store)) return;
+
+    const p = palette || getLaserPalette(store, store.laserTime);
+
     store.bullets.push({
       x: x,
       y: y,
       r: CONFIG.bulletRadius,
-      life: CONFIG.bulletLife
+      life: CONFIG.bulletLife,
+      color: p.color,
+      glow: p.glow,
+      rainbow: !!p.rainbow
     });
   }
 
-  function updateFire(store, dt, player) {
-    if (!store || !player) return;
+  function updateFire(store, dt, player, time) {
+    if (!ensureStore(store) || !player) return;
 
     store.bulletTimer -= dt;
 
     if (store.bulletTimer <= 0) {
       store.bulletTimer = CONFIG.bulletCooldown;
-      fireBullet(store, player.x, player.y - player.radius * 1.25);
+
+      const palette = getLaserPalette(store, typeof time === 'number' ? time : store.laserTime);
+      fireBullet(store, player.x, player.y - player.radius * 1.25, palette);
     }
   }
 
   function updateBullets(store, dt) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     for (let i = store.bullets.length - 1; i >= 0; i--) {
       const b = store.bullets[i];
@@ -82,7 +203,7 @@
 
   /* ---------- Частицы ---------- */
   function spawnParticles(store, x, y, count, color) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     const total = count || CONFIG.particleCount;
 
@@ -107,7 +228,7 @@
   }
 
   function updateParticles(store, dt) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     for (let i = store.particles.length - 1; i >= 0; i--) {
       const p = store.particles[i];
@@ -129,11 +250,11 @@
 
   /* ---------- Бонусы ---------- */
   function spawnBonus(store, width) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     const r = CONFIG.bonusRadius;
     const minX = r + 8;
-    const maxX = Math.max(minX, width - r - 8);
+    const maxX = Math.max(minX, (width || 360) - r - 8);
 
     store.bonuses.push({
       x: rand(minX, maxX),
@@ -146,7 +267,7 @@
 
   /* Шанс спавна бонуса вместо метеорита (по умолчанию 5%) */
   function spawnBonusChance(store, width) {
-    if (!store) return false;
+    if (!ensureStore(store)) return false;
     if (store.bonuses.length >= 2) return false;
     if (Math.random() >= CONFIG.bonusChance) return false;
 
@@ -155,14 +276,14 @@
   }
 
   function updateBonuses(store, dt, width, height) {
-    if (!store) return;
+    if (!ensureStore(store)) return;
 
     for (let i = store.bonuses.length - 1; i >= 0; i--) {
       const b = store.bonuses[i];
       b.y += b.speed * dt;
       b.phase += dt * 3;
 
-      if (b.y - b.r > height + 20) {
+      if (b.y - b.r > (height || 640) + 20) {
         store.bonuses.splice(i, 1);
       }
     }
@@ -170,7 +291,7 @@
 
   /* ---------- Столкновения ---------- */
   function collideBullets(store, meteors) {
-    if (!store || !meteors) return 0;
+    if (!ensureStore(store) || !meteors) return 0;
 
     let destroyed = 0;
 
@@ -184,8 +305,8 @@
         const rr = m.r * 0.9 + b.r;
 
         if (dx * dx + dy * dy <= rr * rr) {
-          spawnParticles(store, m.x, m.y, CONFIG.particleCount, '#ffb347');
-          spawnParticles(store, b.x, b.y, 6, '#7fe3ff');
+          spawnParticles(store, m.x, m.y, CONFIG.particleCount, b.color || '#ffb347');
+          spawnParticles(store, b.x, b.y, 6, b.color || '#7fe3ff');
 
           meteors.splice(j, 1);
           store.bullets.splice(i, 1);
@@ -195,11 +316,15 @@
       }
     }
 
+    if (destroyed > 0) {
+      registerKill(store, destroyed);
+    }
+
     return destroyed * CONFIG.bulletScore;
   }
 
   function collectBonuses(store, player) {
-    if (!store || !player) return 0;
+    if (!ensureStore(store) || !player) return 0;
 
     let picked = 0;
 
@@ -221,18 +346,20 @@
 
   /* ---------- Отрисовка ---------- */
   function drawBullets(ctx, store) {
-    if (!ctx || !store) return;
+    if (!ctx || !ensureStore(store)) return;
 
     for (let i = 0; i < store.bullets.length; i++) {
       const b = store.bullets[i];
+      const color = b.color || '#bff4ff';
+      const glow = b.glow || 'rgba(120, 230, 255, 0.95)';
 
       ctx.save();
-      ctx.shadowColor = 'rgba(120, 230, 255, 0.95)';
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 16;
 
       ctx.beginPath();
       ctx.ellipse(b.x, b.y, b.r * 0.75, b.r * 2.1, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#bff4ff';
+      ctx.fillStyle = color;
       ctx.fill();
 
       ctx.shadowBlur = 0;
@@ -247,7 +374,7 @@
   }
 
   function drawParticles(ctx, store) {
-    if (!ctx || !store) return;
+    if (!ctx || !ensureStore(store)) return;
 
     for (let i = 0; i < store.particles.length; i++) {
       const p = store.particles[i];
@@ -264,7 +391,7 @@
   }
 
   function drawBonuses(ctx, store) {
-    if (!ctx || !store) return;
+    if (!ctx || !ensureStore(store)) return;
 
     for (let i = 0; i < store.bonuses.length; i++) {
       const b = store.bonuses[i];
@@ -308,20 +435,96 @@
     ctx.save();
     ctx.translate(player.x, player.y);
 
+    const fill = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r);
+    fill.addColorStop(0, 'rgba(90, 200, 255, 0)');
+    fill.addColorStop(1, 'rgba(90, 200, 255, ' + (0.1 + pulse * 0.12).toFixed(3) + ')');
+
     ctx.beginPath();
-    ctx.arc(0, 0 ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(120, 220, 255, ${0.35 + pulse * 0.35})`;
-      ctx.lineWidth = 3;
-      ctx.stroke();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(180, 240, 255, ${0.18 + pulse * 0.22})`;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(120, 220, 255, ' + (0.35 + pulse * 0.35).toFixed(3) + ')';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
-      ctx.restore();
-    }
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(180, 240, 255, ' + (0.18 + pulse * 0.22).toFixed(3) + ')';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /* Лазерный луч из носа корабля — цвет зависит от комбо */
+  function drawLaser(ctx, store, player, time) {
+    if (!ctx || !player) return;
+
+    const palette = getLaserPalette(store, time);
+    const combo = store && typeof store.combo === 'number' ? store.combo : 0;
+    const power = Math.min(1, combo / 12);
+    const noseY = player.y - player.radius * 1.25;
+    const beamH = CONFIG.laserBeamHeight * (0.7 + power * 0.7);
+    const halfW = player.radius * (0.18 + power * 0.12);
+
+    ctx.save();
+
+    const grad = ctx.createLinearGradient(0, noseY, 0, noseY - beamH);
+    grad.addColorStop(0, palette.glow);
+    grad.addColorStop(0.5, palette.color);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+    ctx.globalAlpha = 0.5 + power * 0.3;
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(player.x - halfW, noseY);
+    ctx.lineTo(player.x + halfW, noseY);
+    ctx.lineTo(player.x + halfW * 0.35, noseY - beamH);
+    ctx.lineTo(player.x - halfW * 0.35, noseY - beamH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = palette.glow;
+    ctx.shadowBlur = 18;
+
+    ctx.beginPath();
+    ctx.arc(player.x, noseY, player.radius * (0.28 + power * 0.14), 0, Math.PI * 2);
+    ctx.fillStyle = palette.color;
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  /* Индикатор комбо и текущей краски лазера */
+  function drawCombo(ctx, store, width) {
+    if (!ctx || !store) return;
+    if (typeof store.combo !== 'number' || store.combo <= 0) return;
+
+    const palette = getLaserPalette(store, store.laserTime || 0);
+    const x = (width || 0) / 2;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+
+    ctx.font = '700 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.shadowColor = palette.glow;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = palette.color;
+    ctx.fillText('COMBO ×' + store.combo, x, 14);
+
+    ctx.shadowBlur = 0;
+    ctx.font = '600 11px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = 'rgba(210, 245, 255, 0.78)';
+    ctx.fillText('ЛАЗЕР: ' + palette.name, x, 38);
+
+    ctx.restore();
+  }
 
   function drawPlayer(ctx, player, time) {
     if (!ctx || !player) return;
@@ -334,7 +537,7 @@
       0, player.radius * 0.9, 2,
       0, player.radius * 0.9, player.radius * 1.6
     );
-    glow.addColorStop(0, `rgba(120, 230, 255, ${0.55 * flicker})`);
+    glow.addColorStop(0, 'rgba(120, 230, 255, ' + (0.55 * flicker).toFixed(3) + ')');
     glow.addColorStop(1, 'rgba(120, 230, 255, 0)');
 
     ctx.beginPath();
@@ -376,7 +579,7 @@
   }
 
   function drawEnemies(ctx, store, time) {
-    if (!ctx || !store) return;
+    if (!ctx || !store || !Array.isArray(store.enemies)) return;
 
     for (let i = 0; i < store.enemies.length; i++) {
       const e = store.enemies[i];
@@ -396,95 +599,159 @@
       ctx.lineTo(e.r * 0.95, -e.r * 0.55);
       ctx.lineTo(e.r * 0.35, -e.r * 0.15);
       ctx.lineTo(0, -e.r * 0.95);
-      ctx.lineTo(-e.r * 0.35, -e.r * 0.15);
-      ctx.lineTo(-e.r * 0.95, -e.r * 0.55);
+      ctx.lineTo(-e.r * 0.35, -e.r *0.15);
       ctx.closePath();
 
-      const grad = ctx.createLinearGradient(0, -e.r, 0, e.r);
-      grad.addColorStop(0, '#ffd0d8');
-      grad.addColorStop(0.4, '#ff6b8a');
-      grad.addColorStop(1, '#8a1030');
-      ctx.fillStyle = grad;
+      const enemyGrad = ctx.createRadialGradient(0, 0, e.r * 0.1, 0, 0, e.r * 1.2);
+      enemyGrad.addColorStop(0, '#ff9db0');
+      enemyGrad.addColorStop(0.6, '#e03a5a');
+      enemyGrad.addColorStop(1, '#7a0f24');
+      ctx.fillStyle = enemyGrad;
       ctx.fill();
 
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255, 200, 210, 0.65)';
+      ctx.strokeStyle = 'rgba(255, 200, 210, 0.8)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(0, 0, e.r * 0.28, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 240, 245, 0.9)';
+      ctx.arc(0, -e.r * 0.1, e.r * 0.18, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 240, 240, 0.9)';
       ctx.fill();
 
       ctx.restore();
     }
   }
 
-  function drawStars(ctx, store) {
-    if (!ctx || !store) return;
+  function drawBullets(ctx, store) {
+    if (!ctx || !store || !Array.isArray(store.bullets)) return;
 
+    for (let i = 0; i < store.bullets.length; i++) {
+      const b = store.bullets[i];
+      ctx.save();
+      ctx.translate(b.x, b.y);
+
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, b.r * 2.5);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      grad.addColorStop(0.4, 'rgba(120, 230, 255, 0.8)');
+      grad.addColorStop(1, 'rgba(120, 230, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#eaffff';
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  function drawParticles(ctx, store) {
+    if (!ctx || !store || !Array.isArray(store.particles)) return;
+
+    for (let i = 0; i < store.particles.length; i++) {
+      const p = store.particles[i];
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color || 'rgba(255, 200, 120, 0.9)';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawStars(ctx, store, time) {
+    if (!ctx || !store || !Array.isArray(store.stars)) return;
+
+    const t = time || 0;
     for (let i = 0; i < store.stars.length; i++) {
       const s = store.stars[i];
-      ctx.globalAlpha = s.alpha;
-      ctx.fillStyle = s.color;
-      ctx.fillRect(s.x, s.y, s.size, s.size);
+      const twinkle = 0.5 + Math.sin(t * s.speed + s.phase) * 0.5;
+      ctx.save();
+      ctx.globalAlpha = s.alpha * twinkle;
+      ctx.fillStyle = s.color || '#ffffff';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+  }
 
-    ctx.globalAlpha = 1;
+  function drawHUD(ctx, store) {
+    if (!ctx || !store) return;
+
+    const w = ctx.canvas.width;
+    const h = ctx.canvas.height;
+
+    ctx.save();
+    ctx.font = '600 16px -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = 'rgba(220, 245, 255, 0.9)';
+    ctx.textAlign = 'left';
+    ctx.fillText('SCORE ' + (store.score || 0), 18, 30);
+
+    ctx.textAlign = 'right';
+    ctx.fillText('WAVE ' + (store.wave || 1), w - 18, 30);
+
+    const hp = Math.max(0, store.player ? store.player.hp : 0);
+    const maxHp = store.player ? store.player.maxHp : 100;
+    const barW = 180;
+    const barH = 10;
+    const barX = 18;
+    const barY = h - 28;
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.fillRect(barX, barY, barW, barH);
+
+    const hpRatio = maxHp > 0 ? hp / maxHp : 0;
+    const hpGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    hpGrad.addColorStop(0, '#5ef0a0');
+    hpGrad.addColorStop(0.6, '#f0e05e');
+    hpGrad.addColorStop(1, '#f05e5e');
+    ctx.fillStyle = hpGrad;
+    ctx.fillRect(barX, barY, barW * hpRatio, barH);
+
+    ctx.strokeStyle = 'rgba(200, 245, 255, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, barY, barW, barH);
+
+    ctx.restore();
   }
 
   function render(ctx, store, time) {
     if (!ctx || !store) return;
 
-    const w = store.width;
-    const h = store.height;
+    const w = ctx.canvas.width;
+    const h = ctx.canvas.height;
+
+    ctx.clearRect(0, 0, w, h);
 
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#020814');
-    bg.addColorStop(0.55, '#041226');
-    bg.addColorStop(1, '#01040a');
+    bg.addColorStop(0, '#050a18');
+    bg.addColorStop(0.5, '#0a1428');
+    bg.addColorStop(1, '#02040a');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    drawStars(ctx, store);
-    drawBonuses(ctx, store);
-    drawEnemies(ctx, store, time);
-    drawBullets(ctx, store);
+    drawStars(ctx, store, time);
     drawParticles(ctx, store);
-
-    if (store.player && store.player.alive) {
-      drawPlayer(ctx, store.player, time);
-    }
-
-    ctx.save();
-    ctx.font = '600 14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(210, 245, 255, 0.9)';
-    ctx.fillText(`SCORE ${store.score}`, 16, 14);
-    ctx.fillText(`WAVE ${store.wave}`, 16, 34);
-
-    if (store.player) {
-      const hp = Math.max(0, store.player.hp);
-      const maxHp = store.player.maxHp || 100;
-      const barW = 140;
-      const barH = 8;
-      const x = w - barW - 16;
-      const y = 16;
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-      ctx.fillRect(x, y, barW, barH);
-
-      const hpGrad = ctx.createLinearGradient(x, y, x + barW, y);
-      hpGrad.addColorStop(0, '#5ad1ff');
-      hpGrad.addColorStop(1, '#a6f0ff');
-      ctx.fillStyle = hpGrad;
-      ctx.fillRect(x, y, barW * (hp / maxHp), barH);
-
-      ctx.strokeStyle = 'rgba(180, 240, 255, 0.45)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, barW - 1, barH - 1);
-    }
-
-    ctx.restore();
+    drawBullets(ctx, store);
+    drawEnemies(ctx, store, time);
+    drawPlayer(ctx, store.player, time);
+    drawHUD(ctx, store);
   }
+
+  return {
+    render,
+    drawPlayer,
+    drawEnemies,
+    drawBullets,
+    drawParticles,
+    drawStars,
+    drawHUD
+  };
+})();
