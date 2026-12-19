@@ -1,0 +1,16 @@
+{
+  "appId": "com.ailimit.app",
+  "appName": "AILimit",
+  "webDir": ".",
+  "server": {
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
+  }
+}

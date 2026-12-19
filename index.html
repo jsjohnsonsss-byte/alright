@@ -1,36 +1,55 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#05060f">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<title>Космический уклонист</title>
-<link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0B0D12">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>AILimit</title>
+    <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="app">
-  <canvas id="game"></canvas>
+    <div id="app">
+        <!-- Шапка приложения -->
+        <header id="header">
+            <button id="menu-btn" class="header-btn">≡</button>
+            <h1>AILimit</h1>
+            <div class="header-right">
+                <button id="memory-btn" class="header-btn">🧠</button>
+                <button id="web-btn" class="header-btn">🌐</button>
+            </div>
+        </header>
 
-  <div id="hud">
-    <div id="score-box">
-      <span class="score-label">Очки</span>
-      <span id="score">0</span>
+        <!-- Лента чата -->
+        <main id="chat-container">
+            <div id="chat-messages"></div>
+        </main>
+
+        <!-- Панель ввода и управления -->
+        <footer id="input-area">
+            <div id="input-container">
+                <textarea id="message-input" placeholder="Введите запрос..." rows="1"></textarea>
+                <button id="send-btn">➤</button>
+            </div>
+            <div id="control-panel">
+                <button class="control-btn" data-action="clear">Очистить</button>
+                <button class="control-btn" data-action="export">Экспорт</button>
+                <button class="control-btn" data-action="settings">Настройки</button>
+            </div>
+        </footer>
     </div>
-  </div>
 
-  <div id="overlay" class="overlay">
-    <div class="panel">
-      <h1 id="overlay-title">Космический уклонист</h1>
-      <p id="overlay-text">Уклоняйся от метеоритов: веди палец по экрану или жми стрелки ← →</p>
-      <p id="overlay-score" class="hidden">Очки: <span id="final-score">0</span></p>
-      <button id="restart" type="button">Начать игру</button>
-    </div>
-  </div>
-</div>
-
-<script src="entities.js"></script>
-<script src="game.js"></script>
+    <!-- Подключение модулей -->
+    <script src="db.js"></script>
+    <script src="net.js"></script>
+    <script src="github.js"></script>
+    <script src="ai.js"></script>
+    <script src="parser.js"></script>
+    <script src="chat-ui.js"></script>
+    <script src="sessions.js"></script>
+    <script src="modals.js"></script>
+    <script src="onboarding.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>
