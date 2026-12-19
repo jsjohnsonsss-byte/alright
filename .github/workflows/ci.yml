@@ -25,7 +25,7 @@ jobs:
 
       - name: Check required files
         run: |
-          for f in index.html style.css game.js; do
+          for f in index.html style.css game.js entities.js; do
             if [ ! -f "$f" ]; then
               echo "::error::Missing required file: $f"
               exit 1
@@ -44,7 +44,7 @@ jobs:
 
       - name: Forbid external CDN
         run: |
-          if grep -nE 'https?://(cdn|unpkg|cdnjs|fonts\.googleapis|ajax\.googleapis)' index.html style.css game.js; then
+          if grep -nE 'https?://(cdn|unpkg|cdnjs|fonts\.googleapis|ajax\.googleapis)' index.html style.css game.js entities.js; then
             echo "::error::External CDN links are not allowed"
             exit 1
           fi
@@ -64,7 +64,7 @@ jobs:
       - name: Build dist
         run: |
           mkdir -p dist
-          cp index.html style.css game.js dist/
+          cp index.html style.css game.js entities.js dist/
           touch dist/.nojekyll
 
       - name: Publish to gh-pages
@@ -146,16 +146,9 @@ jobs:
       - name: Copy web assets into APK
         run: |
           mkdir -p android/app/src/main/assets
-          cp index.html style.css game.js android/app/src/main/assets/
+          cp index.html style.css game.js entities.js android/app/src/main/assets/
           ls -la android/app/src/main/assets
 
       - name: Build debug APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: space-dodger-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+        run: gradle

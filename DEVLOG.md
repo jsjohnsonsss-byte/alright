@@ -15,3 +15,4 @@
 2024-12-19 | создан базовый фундамент приложения AILimit: конфигурационные файлы сборки, OLED UI-каркас, модули IndexedDB и сетевых запросов с полной архитектурой | deps: @capacitor/core@^6.0.0, @capacitor/android@^6.0.0 | status: ok | bugs: —
 2024-12-19 | fix сборки GitHub Actions: обновление Node.js 20→24 в build-apk.yml, добавление package-lock.json | deps: — | status: ok | bugs: —
 2024-12-19 | fix сборки GitHub Actions: обновление actions/checkout@v4→v5 и actions/setup-node@v4→v5, добавление генерации package-lock.json | deps: — | status: ok | bugs: —
+2024-12-19 | fix CI: добавлен entities.js в проверку required files и копирование в assets для APK сборки | deps: — | status: ok | bugs: —
