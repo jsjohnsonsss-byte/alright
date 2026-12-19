@@ -1,601 +1,746 @@
 (() => {
   'use strict';
 
-  /* ---------- DOM ---------- */
-  const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
-  const scoreEl = document.getElementById('score');
-  const overlay = document.getElementById('overlay');
-  const overlayTitle = document.getElementById('overlay-title');
-  const overlayText = document.getElementById('overlay-text');
-  const overlayScore = document.getElementById('overlay-score');
-  const finalScoreEl = document.getElementById('final-score');
-  const restartBtn = document.getElementById('restart');
+  /* ---------- Состояния игры ---------- */
+  const STATE = {
+    MENU: 'menu',
+    PLAYING: 'playing',
+    GAME_OVER: 'gameover'
+  };
 
-  /* ---------- Модуль сущностей (entities.js) ---------- */
-  let ENT = window.SpaceEntities || null;
-  let entities = ENT ? ENT.createStore() : null;
-  let entitiesRequested = false;
+  /* ---------- Конфигурация ---------- */
+  const CONFIG = {
+    playerRadius: 16,
+    playerSpeed: 560,
+    playerBottomOffset: 46,
+    meteorMinRadius: 14,
+    meteorMaxRadius: 34,
+    meteorMinSpeed: 120,
+    meteorMaxSpeed: 250,
+    meteorSpawnMin: 0.42,
+    meteorSpawnMax: 0.9,
+    scorePerSecond: 10,
+    starCount: 90
+  };
+
+  /* ---------- Состояние модуля ---------- */
+  let canvas = null;
+  let ctx = null;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+
+  let state = STATE.MENU;
+  let score = 0;
+  let elapsed = 0;
+  let lastTime = 0;
+  let rafId = 0;
+  let spawnTimer = 0;
+
+  let player = null;
+  let meteors = [];
+  let stars = [];
+
+  let entities = null;
+  let store = null;
+  let entitiesLoading = false;
+
+  const keys = { left: false, right: false };
+  let pointerActive = false;
+  let pointerX = 0;
+
+  let scoreEl = null;
+  let overlayEl = null;
+  let overlayTitle = null;
+  let overlayText = null;
+  let overlayScore = null;
+  let finalScore = null;
+  let restartBtn = null;
+
+  /* ---------- Утилиты ---------- */
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  /* ---------- Связка с entities.js ---------- */
+  function getEntities() {
+    if (typeof window !== 'undefined' && window.SpaceEntities) {
+      return window.SpaceEntities;
+    }
+    return null;
+  }
 
   function attachEntities() {
-    if (ENT) return true;
-    if (!window.SpaceEntities) return false;
+    const mod = getEntities();
+    if (!mod) return false;
 
-    ENT = window.SpaceEntities;
-    entities = ENT.createStore();
+    entities = mod;
+
+    if (!store) {
+      store = mod.createStore();
+    }
+
     return true;
   }
 
   function ensureEntities() {
     if (attachEntities()) return true;
-    if (entitiesRequested) return false;
+    if (entitiesLoading) return false;
 
-    entitiesRequested = true;
+    entitiesLoading = true;
 
-    const script = document.createElement('script');
-    script.src = 'entities.js';
-    script.async = false;
-    script.onload = function () {
-      attachEntities();
-    };
-    script.onerror = function () {
-      /* модуль недоступен — механики остаются отключёнными */
-    };
+    try {
+      const script = document.createElement('script');
+      script.src = 'entities.js';
+      script.async = false;
+      script.onload = function () {
+        entitiesLoading = false;
+        attachEntities();
+      };
+      script.onerror = function () {
+        entitiesLoading = false;
+      };
+      document.head.appendChild(script);
+    } catch (err) {
+      entitiesLoading = false;
+    }
 
-    (document.head || document.documentElement).appendChild(script);
     return false;
   }
 
-  /* ---------- Константы ---------- */
-  const STATE = { READY: 'ready', PLAYING: 'playing', OVER: 'over' };
-
-  const CONFIG = {
-    playerRadius: 18,
-    playerBottomOffset: 96,
-    baseSpawnInterval: 0.95,
-    minSpawnInterval: 0.3,
-    spawnRamp: 0.012,
-    baseMeteorSpeed: 150,
-    speedRamp: 9,
-    scoreRate: 12,
-    maxMeteors: 40,
-    keySpeed: 900,
-    followRate: 22
-  };
-
-  /* ---------- Состояние ---------- */
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
-  let bgGradient = null;
-
-  const state = {
-    phase: STATE.READY,
-    score: 0,
-    shownScore: 0,
-    elapsed: 0,
-    spawnTimer: 0,
-    meteors: [],
-    stars: [],
-    lastTime: 0,
-    rafId: 0
-  };
-
-  const player = {
-    x: 0,
-    y: 0,
-    targetX: 0,
-    radius: CONFIG.playerRadius,
-    tilt: 0,
-    shield: false
-  };
-
-  const input = {
-    pointerActive: false,
-    pointerX: 0,
-    left: false,
-    right: false
-  };
-
-  /* ---------- Утилиты ---------- */
-  function clamp(value, min, max) {
-    if (value < min) return min;
-    if (value > max) return max;
-    return value;
-  }
-
-  function rand(min, max) {
-    return min + Math.random() * (max - min);
-  }
-
-  /* ---------- Размер и фон ---------- */
+  /* ---------- Размеры canvas ---------- */
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (!canvas) return;
 
-    const rect = canvas.getBoundingClientRect();
-    width = Math.max(1, Math.round(rect.width));
-    height = Math.max(1, Math.round(rect.height));
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    width = canvas.clientWidth || window.innerWidth || 360;
+    height = canvas.clientHeight || window.innerHeight || 640;
 
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
 
-    bgGradient = ctx.createLinearGradient(0, 0, 0, height);
-    bgGradient.addColorStop(0, '#070a1c');
-    bgGradient.addColorStop(0.55, '#0a0f24');
-    bgGradient.addColorStop(1, '#05060f');
-
-    player.y = height - CONFIG.playerBottomOffset;
-    player.radius = CONFIG.playerRadius;
-
-    if (!player.x) {
-      player.x = width / 2;
-      player.targetX = width / 2;
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    player.x = clamp(player.x, player.radius, width - player.radius);
-    player.targetX = clamp(player.targetX, player.radius, width - player.radius);
-
-    createStars();
+    if (player) {
+      player.y = height - player.radius - CONFIG.playerBottomOffset;
+      const minX = player.radius + 6;
+      const maxX = Math.max(minX, width - player.radius - 6);
+      if (player.x < minX) player.x = minX;
+      if (player.x > maxX) player.x = maxX;
+    }
   }
 
+  /* ---------- Звёздный фон ---------- */
   function createStars() {
-    const count = Math.round((width * height) / 9000);
-    const total = clamp(count, 40, 140);
+    stars = [];
 
-    state.stars = [];
-    for (let i = 0; i < total; i++) {
-      state.stars.push({
-        x: rand(0, width),
-        y: rand(0, height),
-        r: rand(0.5, 1.8),
-        speed: rand(8, 42),
+    for (let i = 0; i < CONFIG.starCount; i++) {
+      stars.push({
+        x: Math.random(),
+        y: Math.random(),
+        r: rand(0.6, 1.9),
+        speed: rand(0.02, 0.12),
         alpha: rand(0.25, 0.9)
       });
     }
   }
 
   function updateStars(dt) {
-    for (let i = 0; i < state.stars.length; i++) {
-      const s = state.stars[i];
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
       s.y += s.speed * dt;
-      if (s.y > height + 2) {
-        s.y = -2;
-        s.x = rand(0, width);
+
+      if (s.y > 1) {
+        s.y = 0;
+        s.x = Math.random();
       }
     }
-  }
-
-  /* ---------- Игровой цикл ---------- */
-  function loop(now) {
-    state.rafId = requestAnimationFrame(loop);
-
-    if (!state.lastTime) state.lastTime = now;
-
-    let dt = (now - state.lastTime) / 1000;
-    state.lastTime = now;
-
-    if (dt < 0) dt = 0;
-    if (dt > 0.05) dt = 0.05;
-
-    update(dt);
-    draw();
-  }
-
-  function update(dt) {
-    updateStars(dt);
-
-    if (state.phase !== STATE.PLAYING) return;
-
-    state.elapsed += dt;
-    state.score += dt * CONFIG.scoreRate;
-
-    const shown = Math.floor(state.score);
-    if (shown !== state.shownScore) {
-      state.shownScore = shown;
-      scoreEl.textContent = String(shown);
-    }
-
-    updatePlayer(dt);
-    updateMeteors(dt);
-    updateSpawner(dt);
-    updateEntities(dt);
-    checkCollisions();
-  }
-
-  function updatePlayer(dt) {
-    if (input.left) player.targetX -= CONFIG.keySpeed * dt;
-    if (input.right) player.targetX += CONFIG.keySpeed * dt;
-    if (input.pointerActive) player.targetX = input.pointerX;
-
-    player.targetX = clamp(player.targetX, player.radius, width - player.radius);
-
-    const prevX = player.x;
-    const k = Math.min(1, dt * CONFIG.followRate);
-    player.x += (player.targetX - player.x) * k;
-    player.x = clamp(player.x, player.radius, width - player.radius);
-
-    const vx = (player.x - prevX) / Math.max(dt, 0.0001);
-    const targetTilt = clamp(vx / 900, -0.5, 0.5);
-    player.tilt += (targetTilt - player.tilt) * Math.min(1, dt * 12);
-  }
-
-  function updateMeteors(dt) {
-    for (let i = state.meteors.length - 1; i >= 0; i--) {
-      const m = state.meteors[i];
-      m.y += m.speed * dt;
-      m.rot += m.rotSpeed * dt;
-
-      if (m.y - m.r > height + 20) {
-        state.meteors.splice(i, 1);
-      }
-    }
-  }
-
-  function updateSpawner(dt) {
-    state.spawnTimer -= dt;
-
-    if (state.spawnTimer <= 0) {
-      spawnMeteor();
-
-      const interval = Math.max(
-        CONFIG.minSpawnInterval,
-        CONFIG.baseSpawnInterval - state.elapsed * CONFIG.spawnRamp
-      );
-
-      state.spawnTimer = interval * rand(0.75, 1.25);
-    }
-  }
-
-  function spawnMeteor() {
-    /* 5% шанс: вместо метеорита падает бонус «Энергетический щит» */
-    if (ENT && entities && ENT.spawnBonusChance(entities, width)) {
-      return;
-    }
-
-    if (state.meteors.length >= CONFIG.maxMeteors) return;
-
-    const r = rand(12, 30);
-    const speed = (CONFIG.baseMeteorSpeed + state.elapsed * CONFIG.speedRamp) * rand(0.85, 1.25);
-
-    const shape = [];
-    const points = 9;
-    for (let i = 0; i < points; i++) {
-      shape.push(rand(0.72, 1.12));
-    }
-
-    const minX = r;
-    const maxX = Math.max(r, width - r);
-
-    state.meteors.push({
-      x: rand(minX, maxX),
-      y: -r - 10,
-      r: r,
-      speed: speed,
-      rot: rand(0, Math.PI * 2),
-      rotSpeed: rand(-2.2, 2.2),
-      shape: shape
-    });
-  }
-
-  /* ---------- Снаряды, частицы, бонусы ---------- */
-  function updateEntities(dt) {
-    if (!ENT && !ensureEntities()) return;
-    if (!ENT || !entities) return;
-
-    ENT.updateFire(entities, dt, player);
-    ENT.updateBullets(entities, dt);
-    ENT.updateParticles(entities, dt);
-    ENT.updateBonuses(entities, dt, width, height);
-
-    const gained = ENT.collideBullets(entities, state.meteors);
-    if (gained > 0) {
-      state.score += gained;
-    }
-
-    if (ENT.collectBonuses(entities, player) > 0) {
-      player.shield = true;
-    }
-  }
-
-  function checkCollisions() {
-    const hitPad = 0.82;
-
-    for (let i = 0; i < state.meteors.length; i++) {
-      const m = state.meteors[i];
-      const dx = m.x - player.x;
-      const dy = m.y - player.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-
-      if (dist < m.r * hitPad + player.radius * 0.8) {
-        if (player.shield) {
-          player.shield = false;
-
-          if (ENT && entities) {
-            ENT.spawnParticles(entities, m.x, m.y, 22, '#5ad1ff');
-          }
-
-          state.meteors.splice(i, 1);
-          return;
-        }
-
-        endGame();
-        return;
-      }
-    }
-  }
-
-  /* ---------- Управление состоянием ---------- */
-  function resetGame() {
-    state.score = 0;
-    state.shownScore = 0;
-    state.elapsed = 0;
-    state.spawnTimer = 0;
-    state.meteors.length = 0;
-
-    player.x = width / 2;
-    player.targetX = width / 2;
-    player.tilt = 0;
-    player.shield = false;
-
-    if (ENT && entities) {
-      ENT.reset(entities);
-    }
-
-    scoreEl.textContent = '0';
-  }
-
-  function startGame() {
-    resetGame();
-
-    state.phase = STATE.PLAYING;
-    overlayScore.classList.add('hidden');
-    overlay.classList.add('hidden');
-  }
-
-  function endGame() {
-    state.phase = STATE.OVER;
-
-    finalScoreEl.textContent = String(Math.floor(state.score));
-    overlayTitle.textContent = 'Столкновение!';
-    overlayText.textContent = 'Метеорит задел корабль. Попробуй продержаться дольше.';
-    overlayScore.classList.remove('hidden');
-    restartBtn.textContent = 'Начать заново';
-    overlay.classList.remove('hidden');
-  }
-
-  /* ---------- Отрисовка ---------- */
-  function draw() {
-    ctx.clearRect(0, 0, width, height);
-    drawBackground();
-    drawStars();
-
-    if (ENT && entities) {
-      ENT.drawBonuses(ctx, entities);
-      ENT.drawBullets(ctx, entities);
-    }
-
-    drawMeteors();
-
-    if (ENT && entities) {
-      ENT.drawParticles(ctx, entities);
-    }
-
-    drawPlayer();
-
-    if (player.shield && ENT && entities) {
-      ENT.drawShield(ctx, player, state.elapsed);
-    }
-  }
-
-  function drawBackground() {
-    if (bgGradient) {
-      ctx.fillStyle = bgGradient;
-    } else {
-      ctx.fillStyle = '#05060f';
-    }
-    ctx.fillRect(0, 0, width, height);
   }
 
   function drawStars() {
-    for (let i = 0; i < state.stars.length; i++) {
-      const s = state.stars[i];
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+
+      ctx.globalAlpha = s.alpha;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, ' + s.alpha.toFixed(3) + ')';
+      ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#cfe9ff';
       ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- HUD и оверлей ---------- */
+  function updateScore() {
+    if (scoreEl) {
+      scoreEl.textContent = String(Math.floor(score));
     }
   }
 
-  function drawMeteors() {
-    for (let i = 0; i < state.meteors.length; i++) {
-      const m = state.meteors[i];
+  function showOverlay(title, text, finalScoreValue, buttonLabel) {
+    if (!overlayEl) return;
 
-      ctx.save();
-      ctx.translate(m.x, m.y);
-      ctx.rotate(m.rot);
+    if (overlayTitle) overlayTitle.textContent = title;
+    if (overlayText) overlayText.textContent = text;
 
-      ctx.beginPath();
-      const n = m.shape.length;
-      for (let j = 0; j < n; j++) {
-        const a = (j / n) * Math.PI * 2;
-        const rr = m.r * m.shape[j];
-        const px = Math.cos(a) * rr;
-        const py = Math.sin(a) * rr;
-        if (j === 0) {
-          ctx.moveTo(px, py);
-        } else {
-          ctx.lineTo(px, py);
-        }
+    if (overlayScore) {
+      if (typeof finalScoreValue === 'number') {
+        overlayScore.classList.remove('hidden');
+        if (finalScore) finalScore.textContent = String(finalScoreValue);
+      } else {
+        overlayScore.classList.add('hidden');
       }
-      ctx.closePath();
-
-      const grad = ctx.createRadialGradient(
-        -m.r * 0.3, -m.r * 0.3, m.r * 0.15,
-        0, 0, m.r * 1.1
-      );
-      grad.addColorStop(0, '#b9a48f');
-      grad.addColorStop(0.55, '#7a6552');
-      grad.addColorStop(1, '#3a2f27');
-
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = 'rgba(255, 190, 120, 0.35)';
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(m.r * 0.25, -m.r * 0.2, m.r * 0.22, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(40, 30, 24, 0.55)';
-      ctx.fill();
-
-      ctx.restore();
     }
+
+    if (restartBtn && buttonLabel) {
+      restartBtn.textContent = buttonLabel;
+    }
+
+    overlayEl.classList.remove('hidden');
+  }
+
+  function hideOverlay() {
+    if (overlayEl) {
+      overlayEl.classList.add('hidden');
+    }
+  }
+
+  /* ---------- Сброс и старт ---------- */
+  function resetGame() {
+    score = 0;
+    elapsed = 0;
+    spawnTimer = 0.6;
+    meteors = [];
+
+    player = {
+      x: width / 2,
+      y: height - CONFIG.playerRadius - CONFIG.playerBottomOffset,
+      radius: CONFIG.playerRadius,
+      vx: 0,
+      shield: false
+    };
+
+    keys.left = false;
+    keys.right = false;
+    pointerActive = false;
+
+    if (entities && store) {
+      entities.reset(store);
+    }
+
+    updateScore();
+  }
+
+  function startGame() {
+    ensureEntities();
+    resetGame();
+    state = STATE.PLAYING;
+    hideOverlay();
+  }
+
+  function gameOver() {
+    state = STATE.GAME_OVER;
+    pointerActive = false;
+    keys.left = false;
+    keys.right = false;
+
+    if (entities && store && player) {
+      entities.spawnParticles(store, player.x, player.y, 30, '#7fe3ff');
+    }
+
+    showOverlay(
+      'Игра окончена',
+      'Нажми «Играть снова», чтобы попробовать ещё раз.',
+      Math.floor(score),
+      'Играть снова'
+    );
+  }
+
+  /* ---------- Метеориты ---------- */
+  function makeMeteorShape() {
+    const points = 9;
+    const shape = [];
+
+    for (let i = 0; i < points; i++) {
+      shape.push(rand(0.78, 1.12));
+    }
+
+    return shape;
+  }
+
+  function spawnMeteor() {
+    if (entities && store && entities.spawnBonusChance(store, width)) {
+      return;
+    }
+
+    const r = rand(CONFIG.meteorMinRadius, CONFIG.meteorMaxRadius);
+    const minX = r + 8;
+    const maxX = Math.max(minX, width - r - 8);
+    const speedBoost = 1 + Math.min(1.2, elapsed / 90);
+
+    meteors.push({
+      x: rand(minX, maxX),
+      y: -r - 10,
+      r: r,
+      speed: rand(CONFIG.meteorMinSpeed, CONFIG.meteorMaxSpeed) * speedBoost,
+      rot: rand(0, Math.PI * 2),
+      rotSpeed: rand(-2.2, 2.2),
+      shape: makeMeteorShape()
+    });
+  }
+
+  function updateSpawner(dt) {
+    spawnTimer -= dt;
+
+    if (spawnTimer <= 0) {
+      spawnTimer = rand(CONFIG.meteorSpawnMin, CONFIG.meteorSpawnMax);
+      spawnMeteor();
+    }
+  }
+
+  function updateMeteors(dt) {
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+
+      m.y += m.speed * dt;
+      m.rot += m.rotSpeed * dt;
+
+      if (m.y - m.r > height + 30) {
+        meteors.splice(i, 1);
+      }
+    }
+  }
+
+  function drawMeteor(m) {
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(m.rot);
+
+    const n = m.shape.length;
+
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const rr = m.r * m.shape[i];
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+
+      if (i === 0) {
+        ctx.moveTo(px, py);
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.closePath();
+
+    const grad = ctx.createRadialGradient(
+      -m.r * 0.3, -m.r * 0.35, m.r * 0.15,
+      0, 0, m.r * 1.1
+    );
+    grad.addColorStop(0, '#9aa7bd');
+    grad.addColorStop(0.5, '#5c6a82');
+    grad.addColorStop(1, '#2a3345');
+
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(180, 205, 235, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(20, 26, 38, 0.45)';
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.6;
+      ctx.beginPath();
+      ctx.arc(
+        Math.cos(a) * m.r * 0.42,
+        Math.sin(a) * m.r * 0.42,
+        m.r * 0.18,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /* ---------- Корабль ---------- */
+  function updatePlayer(dt) {
+    if (!player) return;
+
+    const step = CONFIG.playerSpeed * dt;
+
+    if (pointerActive) {
+      const diff = pointerX - player.x;
+
+      if (Math.abs(diff) <= step) {
+        player.x = pointerX;
+      } else {
+        player.x += Math.sign(diff) * step;
+      }
+    } else {
+      let dir = 0;
+
+      if (keys.left) dir -= 1;
+      if (keys.right) dir += 1;
+
+      player.x += dir * step;
+    }
+
+    const minX = player.radius + 6;
+    const maxX = Math.max(minX, width - player.radius - 6);
+
+    if (player.x < minX) player.x = minX;
+    if (player.x > maxX) player.x = maxX;
+
+    player.y = height - player.radius - CONFIG.playerBottomOffset;
   }
 
   function drawPlayer() {
-    const r = player.radius;
-
     ctx.save();
     ctx.translate(player.x, player.y);
-    ctx.rotate(player.tilt);
 
-    ctx.shadowColor = 'rgba(90, 200, 255, 0.9)';
-    ctx.shadowBlur = 18;
+    const flame = 0.7 + Math.sin(elapsed * 22) * 0.3;
 
     ctx.beginPath();
-    ctx.moveTo(0, -r * 1.25);
-    ctx.lineTo(r * 0.85, r * 0.9);
-    ctx.lineTo(0, r * 0.5);
-    ctx.lineTo(-r * 0.85, r * 0.9);
+    ctx.moveTo(-player.radius * 0.42, player.radius * 0.75);
+    ctx.lineTo(0, player.radius * (1.5 + flame * 0.7));
+    ctx.lineTo(player.radius * 0.42, player.radius * 0.75);
     ctx.closePath();
-    ctx.fillStyle = '#7fe3ff';
-    ctx.fill();
 
+    ctx.fillStyle = 'rgba(120, 220, 255, 0.75)';
+    ctx.shadowColor = 'rgba(90, 200, 255, 0.9)';
+    ctx.shadowBlur = 16;
+    ctx.fill();
     ctx.shadowBlur = 0;
 
     ctx.beginPath();
-    ctx.arc(0, -r * 0.25, r * 0.32, 0, Math.PI * 2);
-    ctx.fillStyle = '#0b2a44';
+    ctx.moveTo(0, -player.radius * 1.35);
+    ctx.lineTo(player.radius * 0.95, player.radius * 0.85);
+    ctx.lineTo(0, player.radius * 0.45);
+    ctx.lineTo(-player.radius * 0.95, player.radius * 0.85);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, -player.radius, 0, player.radius);
+    grad.addColorStop(0, '#eaf9ff');
+    grad.addColorStop(0.5, '#7fe3ff');
+    grad.addColorStop(1, '#2b8fd6');
+
+    ctx.fillStyle = grad;
     ctx.fill();
 
-    const flame = r * (0.6 + Math.random() * 0.35);
+    ctx.strokeStyle = 'rgba(230, 250, 255, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
     ctx.beginPath();
-    ctx.moveTo(-r * 0.35, r * 0.85);
-    ctx.lineTo(0, r * 0.85 + flame);
-    ctx.lineTo(r * 0.35, r * 0.85);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 170, 60, 0.9)';
+    ctx.arc(0, -player.radius * 0.25, player.radius * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(10, 30, 55, 0.85)';
     ctx.fill();
 
     ctx.restore();
   }
 
-  /* ---------- События ---------- */
-  function setPointer(clientX) {
+  /* ---------- Интеграция с entities.js ---------- */
+  function updateEntities(dt) {
+    if (!entities) {
+      ensureEntities();
+      return;
+    }
+
+    if (!store) {
+      store = entities.createStore();
+    }
+
+    if (!player) return;
+
+    if (state === STATE.PLAYING) {
+      entities.updateFire(store, dt, player);
+    }
+
+    entities.updateBullets(store, dt);
+    entities.updateParticles(store, dt);
+    entities.updateBonuses(store, dt, width, height);
+
+    if (state === STATE.PLAYING) {
+      const gained = entities.collideBullets(store, meteors);
+
+      if (gained > 0) {
+        score += gained;
+        updateScore();
+      }
+
+      const picked = entities.collectBonuses(store, player);
+
+      if (picked > 0) {
+        player.shield = true;
+      }
+    }
+  }
+
+  function drawEntities() {
+    if (!entities || !store || !ctx) return;
+
+    entities.drawBonuses(ctx, store);
+    entities.drawBullets(ctx, store);
+    entities.drawParticles(ctx, store);
+  }
+
+  /* ---------- Столкновения корабля ---------- */
+  function checkCollisions() {
+    if (!player) return;
+
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+      const dx = m.x - player.x;
+      const dy = m.y - player.y;
+      const rr = m.r * 0.85 + player.radius * 0.85;
+
+      if (dx * dx + dy * dy <= rr * rr) {
+        if (player.shield) {
+          player.shield = false;
+
+          if (entities && store) {
+            entities.spawnParticles(store, m.x, m.y, 22, '#5ad1ff');
+          }
+
+          meteors.splice(i, 1);
+          continue;
+        }
+
+        gameOver();
+        return;
+      }
+    }
+  }
+
+  /* ---------- Игровой цикл ---------- */
+  function update(dt) {
+    updateStars(dt);
+
+    if (state === STATE.PLAYING) {
+      elapsed += dt;
+      score += CONFIG.scorePerSecond * dt;
+      updateScore();
+
+      updatePlayer(dt);
+      updateMeteors(dt);
+      updateSpawner(dt);
+      updateEntities(dt);
+      checkCollisions();
+    } else {
+      updateEntities(dt);
+    }
+  }
+
+  function draw() {
+    if (!ctx) return;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const bg = ctx.createLinearGradient(0, 0, 0, height);
+    bg.addColorStop(0, '#05060f');
+    bg.addColorStop(0.55, '#070b1a');
+    bg.addColorStop(1, '#0a1024');
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+
+    drawStars();
+
+    for (let i = 0; i < meteors.length; i++) {
+      drawMeteor(meteors[i]);
+    }
+
+    drawEntities();
+
+    if (player) {
+      drawPlayer();
+
+      if (player.shield && entities && store) {
+        entities.drawShield(ctx, player, elapsed);
+      }
+    }
+  }
+
+  function loop(timestamp) {
+    rafId = requestAnimationFrame(loop);
+
+    if (!lastTime) {
+      lastTime = timestamp;
+    }
+
+    let dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    if (dt > 0.05) dt = 0.05;
+    if (dt < 0) dt = 0;
+
+    update(dt);
+    draw();
+  }
+
+  /* ---------- Ввод ---------- */
+  function pointerToCanvasX(clientX) {
+    if (!canvas) return 0;
+
     const rect = canvas.getBoundingClientRect();
-    input.pointerX = clamp(clientX - rect.left, player.radius, width - player.radius);
+    return clientX - rect.left;
   }
 
   function onPointerDown(e) {
-    input.pointerActive = true;
-    setPointer(e.clientX);
+    if (state !== STATE.PLAYING) return;
 
-    if (state.phase === STATE.READY) {
-      startGame();
-    }
+    pointerActive = true;
+    pointerX = pointerToCanvasX(e.clientX);
 
-    if (canvas.setPointerCapture) {
+    if (canvas && canvas.setPointerCapture) {
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch (err) {
-        /* игнорируем: захват указателя не критичен */
+        /* игнорируем */
       }
     }
+
+    e.preventDefault();
   }
 
   function onPointerMove(e) {
-    if (!input.pointerActive) return;
-    setPointer(e.clientX);
+    if (!pointerActive) return;
+
+    pointerX = pointerToCanvasX(e.clientX);
+    e.preventDefault();
   }
 
-  function onPointerUp() {
-    input.pointerActive = false;
-  }
+  function onPointerUp(e) {
+    pointerActive = false;
 
-  function onKeyDown(e) {
-    const key = e.key;
-
-    if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
-      input.left = true;
-      e.preventDefault();
-      return;
-    }
-
-    if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-      input.right = true;
-      e.preventDefault();
-      return;
-    }
-
-    if (key === ' ' || key === 'Enter') {
-      if (state.phase !== STATE.PLAYING) {
-        startGame();
+    if (canvas && canvas.releasePointerCapture) {
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch (err) {
+        /* игнорируем */
       }
-      e.preventDefault();
     }
   }
 
-  function onKeyUp(e) {
-    const key = e.key;
+  function isLeftKey(key) {
+    return key === 'ArrowLeft' || key === 'a' || key === 'A' || key === 'ф' || key === 'Ф';
+  }
 
-    if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
-      input.left = false;
-    }
-
-    if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-      input.right = false;
-    }
+  function isRightKey(key) {
+    return key === 'ArrowRight' || key === 'd' || key === 'D' || key === 'в' || key === 'В';
   }
 
   function bindEvents() {
     window.addEventListener('resize', resize);
-    window.addEventListener('orientationchange', () => {
-      setTimeout(resize, 150);
-    });
-    window.addEventListener('load', resize);
+    window.addEventListener('orientationchange', resize);
 
-    canvas.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('keydown', function (e) {
+      const key = e.key;
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+      if (isLeftKey(key)) {
+        keys.left = true;
+        e.preventDefault();
+      } else if (isRightKey(key)) {
+        keys.right = true;
+        e.preventDefault();
+      } else if (key === ' ' || key === 'Enter' || key === 'Spacebar') {
+        e.preventDefault();
 
-    restartBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      startGame();
-    });
-
-    overlay.addEventListener('pointerdown', (e) => {
-      if (e.target === overlay) {
-        startGame();
+        if (state !== STATE.PLAYING) {
+          startGame();
+        }
       }
     });
+
+    window.addEventListener('keyup', function (e) {
+      const key = e.key;
+
+      if (isLeftKey(key)) {
+        keys.left = false;
+      } else if (isRightKey(key)) {
+        keys.right = false;
+      }
+    });
+
+    window.addEventListener('blur', function () {
+      keys.left = false;
+      keys.right = false;
+      pointerActive = false;
+    });
+
+    if (canvas) {
+      canvas.addEventListener('pointerdown', onPointerDown);
+      canvas.addEventListener('pointermove', onPointerMove);
+      canvas.addEventListener('pointerup', onPointerUp);
+      canvas.addEventListener('pointercancel', onPointerUp);
+      canvas.addEventListener('pointerleave', onPointerUp);
+    }
+
+    if (restartBtn) {
+      restartBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        startGame();
+      });
+    }
+
+    if (overlayEl) {
+      overlayEl.addEventListener('pointerdown', function (e) {
+        if (e.target === overlayEl && state !== STATE.PLAYING) {
+          startGame();
+        }
+      });
+    }
   }
 
-  /* ---------- Запуск ---------- */
+  /* ---------- Инициализация ---------- */
   function init() {
-    resize();
-    bindEvents();
-    ensureEntities();
-    resetGame();
+    canvas = document.getElementById('game');
+    if (!canvas) return;
 
-    state.phase = STATE.READY;
-    state.lastTime = 0;
-    state.rafId = requestAnimationFrame(loop);
+    ctx = canvas.getContext('2d');
+
+    scoreEl = document.getElementById('score');
+    overlayEl = document.getElementById('overlay');
+    overlayTitle = document.getElementById('overlay-title');
+    overlayText = document.getElementById('overlay-text');
+    overlayScore = document.getElementById('overlay-score');
+    finalScore = document.getElementById('final-score');
+    restartBtn = document.getElementById('restart');
+
+    createStars();
+    resize();
+
+    ensureEntities();
+
+    if (entities && !store) {
+      store = entities.createStore();
+    }
+
+    resetGame();
+    state = STATE.MENU;
+
+    showOverlay(
+      'Космический уклонист',
+      'Уклоняйся от метеоритов: веди палец по экрану или жми стрелки ← →',
+      null,
+      'Начать игру'
+    );
+
+    bindEvents();
+
+    lastTime = 0;
+
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+    }
+
+    rafId = requestAnimationFrame(loop);
   }
 
   if (document.readyState === 'loading') {
