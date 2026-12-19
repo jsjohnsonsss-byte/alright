@@ -5,7 +5,7 @@
   const CONFIG = {
     bulletSpeed: 640,
     bulletRadius: 4,
-    bulletCooldown: 0.3,
+    bulletCooldown: 0.4,
     bulletLife: 3,
     bulletScore: 5,
     particleLife: 0.6,
@@ -36,6 +36,8 @@
   }
 
   function reset(store) {
+    if (!store) return;
+
     store.bullets.length = 0;
     store.particles.length = 0;
     store.bonuses.length = 0;
@@ -54,6 +56,8 @@
   }
 
   function updateFire(store, dt, player) {
+    if (!store || !player) return;
+
     store.bulletTimer -= dt;
 
     if (store.bulletTimer <= 0) {
@@ -63,6 +67,8 @@
   }
 
   function updateBullets(store, dt) {
+    if (!store) return;
+
     for (let i = store.bullets.length - 1; i >= 0; i--) {
       const b = store.bullets[i];
       b.y -= CONFIG.bulletSpeed * dt;
@@ -76,6 +82,8 @@
 
   /* ---------- Частицы ---------- */
   function spawnParticles(store, x, y, count, color) {
+    if (!store) return;
+
     const total = count || CONFIG.particleCount;
 
     for (let i = 0; i < total; i++) {
@@ -99,6 +107,8 @@
   }
 
   function updateParticles(store, dt) {
+    if (!store) return;
+
     for (let i = store.particles.length - 1; i >= 0; i--) {
       const p = store.particles[i];
       p.life -= dt;
@@ -119,6 +129,8 @@
 
   /* ---------- Бонусы ---------- */
   function spawnBonus(store, width) {
+    if (!store) return;
+
     const r = CONFIG.bonusRadius;
     const minX = r + 8;
     const maxX = Math.max(minX, width - r - 8);
@@ -134,6 +146,7 @@
 
   /* Шанс спавна бонуса вместо метеорита (по умолчанию 5%) */
   function spawnBonusChance(store, width) {
+    if (!store) return false;
     if (store.bonuses.length >= 2) return false;
     if (Math.random() >= CONFIG.bonusChance) return false;
 
@@ -142,6 +155,8 @@
   }
 
   function updateBonuses(store, dt, width, height) {
+    if (!store) return;
+
     for (let i = store.bonuses.length - 1; i >= 0; i--) {
       const b = store.bonuses[i];
       b.y += b.speed * dt;
@@ -155,6 +170,8 @@
 
   /* ---------- Столкновения ---------- */
   function collideBullets(store, meteors) {
+    if (!store || !meteors) return 0;
+
     let destroyed = 0;
 
     for (let i = store.bullets.length - 1; i >= 0; i--) {
@@ -182,6 +199,8 @@
   }
 
   function collectBonuses(store, player) {
+    if (!store || !player) return 0;
+
     let picked = 0;
 
     for (let i = store.bonuses.length - 1; i >= 0; i--) {
@@ -202,6 +221,8 @@
 
   /* ---------- Отрисовка ---------- */
   function drawBullets(ctx, store) {
+    if (!ctx || !store) return;
+
     for (let i = 0; i < store.bullets.length; i++) {
       const b = store.bullets[i];
 
@@ -226,6 +247,8 @@
   }
 
   function drawParticles(ctx, store) {
+    if (!ctx || !store) return;
+
     for (let i = 0; i < store.particles.length; i++) {
       const p = store.particles[i];
       const t = Math.max(0, p.life / p.maxLife);
@@ -241,6 +264,8 @@
   }
 
   function drawBonuses(ctx, store) {
+    if (!ctx || !store) return;
+
     for (let i = 0; i < store.bonuses.length; i++) {
       const b = store.bonuses[i];
       const pulse = 0.75 + Math.sin(b.phase) * 0.25;
@@ -275,6 +300,8 @@
   }
 
   function drawShield(ctx, player, time) {
+    if (!ctx || !player) return;
+
     const r = player.radius * 1.9;
     const pulse = 0.65 + Math.sin((time || 0) * 6) * 0.2;
 

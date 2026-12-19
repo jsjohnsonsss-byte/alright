@@ -575,20 +575,32 @@
     window.addEventListener('keyup', onKeyUp);
 
     restartBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
+      e.preventDefault();
       startGame();
+    });
+
+    overlay.addEventListener('pointerdown', (e) => {
+      if (e.target === overlay) {
+        startGame();
+      }
     });
   }
 
-  /* ---------- Инициализация ---------- */
+  /* ---------- Запуск ---------- */
   function init() {
     resize();
-    ensureEntities();
     bindEvents();
+    ensureEntities();
+    resetGame();
 
+    state.phase = STATE.READY;
     state.lastTime = 0;
     state.rafId = requestAnimationFrame(loop);
   }
 
-  init();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
